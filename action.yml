@@ -73,7 +73,7 @@ runs:
     - name: Sync to ModelScope Studio and deep restart
       shell: bash
       env:
-        MODELSCOPE_API_TOKEN: ${{ inputs.token }}
+        MS_TOKEN: ${{ inputs.token }}
       run: |
         python "${{ github.action_path }}/sync.py" \
           --studio "${{ inputs.studio }}" \

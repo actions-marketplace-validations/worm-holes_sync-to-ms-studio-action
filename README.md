@@ -27,7 +27,7 @@ jobs:
 
       - uses: worm-holes/sync-to-ms-studio-action@v1
         with:
-          token: ${{ secrets.MODELSCOPE_API_TOKEN }}
+          token: ${{ secrets.MS_TOKEN }}
           studio: my-studio            # optional, defaults to the GitHub repo name
           create: 'true'               # optional, create the studio when missing
           title: My Demo               # optional, used when creating
@@ -39,7 +39,7 @@ jobs:
 
 1. Sign in at [modelscope.cn](https://modelscope.cn).
 2. Go to [我的访问令牌 (Access Token)](https://modelscope.cn/my/myaccesstoken), create a token with **write** permission.
-3. Add it as a secret of your repository/org, e.g. `MODELSCOPE_API_TOKEN`.
+3. Add it as a secret of your repository/org, e.g. `MS_TOKEN`.
 
 ## Inputs
 
@@ -74,7 +74,7 @@ jobs:
 
       - uses: worm-holes/sync-to-ms-studio-action@v1
         with:
-          token: ${{ secrets.MODELSCOPE_API_TOKEN }}
+          token: ${{ secrets.MS_TOKEN }}
           studio: my-org/my-studio
           exclude: 'assets,*.log,docs/private/**'
           create: 'true'
@@ -96,7 +96,7 @@ jobs:
 
 ```bash
 pip install -r requirements.txt
-python sync.py --token <MODELSCOPE_API_TOKEN> --studio owner/name --local-dir .
+python sync.py --token <MS_TOKEN> --studio owner/name --local-dir .
 ```
 
 ---
@@ -115,7 +115,7 @@ python sync.py --token <MODELSCOPE_API_TOKEN> --studio owner/name --local-dir .
 ```yaml
 - uses: worm-holes/sync-to-ms-studio-action@v1
   with:
-    token: ${{ secrets.MODELSCOPE_API_TOKEN }}
+    token: ${{ secrets.MS_TOKEN }}
     studio: my-studio
     create: 'true'
     restart: 'true'

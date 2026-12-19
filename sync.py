@@ -67,9 +67,7 @@ def resolve_studio_id(api: HubApi, studio: str) -> str:
 
 def sync_studio(args) -> str:
     if not args.token:
-        raise SystemExit(
-            "No ModelScope token provided: pass --token or set MODELSCOPE_API_TOKEN."
-        )
+        raise SystemExit("No ModelScope token provided: pass --token or set MS_TOKEN.")
 
     api = HubApi(token=args.token)
     studio_id = resolve_studio_id(api, args.studio)
@@ -120,8 +118,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--token",
-        default=os.getenv("MODELSCOPE_API_TOKEN"),
-        help="ModelScope API token (or set MODELSCOPE_API_TOKEN).",
+        default=os.getenv("MS_TOKEN"),
+        help="ModelScope API token (or set MS_TOKEN).",
     )
     parser.add_argument(
         "--studio",
