@@ -41,7 +41,7 @@ def restart_studio(
 
     except requests.exceptions.Timeout as e:
         print(f"重启创空间 {repo} 失败: {e}, 重试中...")
-        restart_studio(repo)
+        restart_studio(token, repo)
 
     except Exception as e:
         print(f"重启创空间 {repo} 失败: {e}")

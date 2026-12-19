@@ -1,0 +1,85 @@
+name: 'Sync to ModelScope Studio'
+description: >-
+  Sync repository code to a ModelScope Studio (创空间) and deep-restart the space.
+author: 'worm-holes'
+branding:
+  icon: 'refresh-cw'
+  color: 'purple'
+
+inputs:
+  token:
+    description: >-
+      ModelScope API token (create one at https://modelscope.cn/my/myaccesstoken).
+      Store it in a repository/org secret and pass it via secrets.
+    required: true
+  studio:
+    description: >-
+      ModelScope studio id: "owner/name" or just "name"
+      (when only a name is given, the owner defaults to the token account).
+    required: false
+    default: ${{ github.event.repository.name }}
+  local-dir:
+    description: 'Local directory to sync, relative to the workspace.'
+    required: false
+    default: '.'
+  exclude:
+    description: 'Comma or newline separated fnmatch patterns excluded from the sync.'
+    required: false
+    default: '.github/**'
+  create:
+    description: 'Create the studio when it does not exist (true/false).'
+    required: false
+    default: 'false'
+  visibility:
+    description: 'Studio visibility used when creating: public or private.'
+    required: false
+    default: 'public'
+  title:
+    description: 'Display name of the studio, used when creating.'
+    required: false
+    default: ''
+  description:
+    description: 'Description of the studio, used when creating.'
+    required: false
+    default: ''
+  commit-message:
+    description: 'Commit message of the sync commit on ModelScope.'
+    required: false
+    default: 'Sync from GitHub Actions'
+  sync-remote:
+    description: 'Delete remote files that are missing locally (true/false).'
+    required: false
+    default: 'true'
+  restart:
+    description: 'Deep restart the studio after syncing (true/false).'
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+
+    - name: Install ModelScope SDK
+      shell: bash
+      run: pip install -r "${{ github.action_path }}/requirements.txt"
+
+    - name: Sync to ModelScope Studio and deep restart
+      shell: bash
+      env:
+        MODELSCOPE_API_TOKEN: ${{ inputs.token }}
+      run: |
+        python "${{ github.action_path }}/sync.py" \
+          --studio "${{ inputs.studio }}" \
+          --local-dir "${{ inputs.local_dir }}" \
+          --exclude "${{ inputs.exclude }}" \
+          --create "${{ inputs.create }}" \
+          --visibility "${{ inputs.visibility }}" \
+          --title "${{ inputs.title }}" \
+          --description "${{ inputs.description }}" \
+          --commit-message "${{ inputs.commit_message }}" \
+          --sync-remote "${{ inputs.sync_remote }}" \
+          --restart "${{ inputs.restart }}"
