@@ -27,8 +27,9 @@ inputs:
       Comma or newline separated entries excluded from the sync:
       folder/file names (matched at any depth, like .gitignore) or
       fnmatch wildcard patterns, e.g. "assets,*.log,docs/private/**".
+      Set to '' to sync everything.
     required: false
-    default: '.github/**'
+    default: 'README.md,LICENSE,requirements.txt,.git*'
   create:
     description: 'Create the studio when it does not exist (true/false).'
     required: false
@@ -50,9 +51,12 @@ inputs:
     required: false
     default: 'Sync from GitHub Actions'
   sync-remote:
-    description: 'Delete remote files that are missing locally (true/false).'
+    description: >-
+      Overwrite-style sync by default (remote extras are kept).
+      Set 'true' for mirror sync: delete remote files that are missing
+      locally, except remote files matching 'exclude' (those are kept).
     required: false
-    default: 'true'
+    default: 'false'
   restart:
     description: 'Deep restart the studio after syncing (true/false).'
     required: false

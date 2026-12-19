@@ -4,6 +4,8 @@
 import os
 import sys
 import argparse
+import fnmatch
+from pathlib import Path
 from modelscope import HubApi
 from modelscope.hub.errors import NotExistError
 from restart import restart_studio
@@ -58,6 +60,67 @@ def normalize_ignore_patterns(patterns: list) -> list:
     return list(dict.fromkeys(expanded))
 
 
+def collect_local_paths(local_dir: str) -> set:
+    """All file paths on disk relative to local_dir (posix), unfiltered.
+
+    Mirrors the SDK's orphan-detection baseline: every file present locally
+    (including excluded ones) counts as "not an orphan".
+    """
+    folder = Path(local_dir).resolve()
+    return {
+        path.relative_to(folder).as_posix()
+        for path in folder.glob("**/*")
+        if path.is_file()
+    }
+
+
+def mirror_remote(
+    api: HubApi,
+    studio_id: str,
+    local_dir: str,
+    ignore_patterns: list,
+    commit_message: str,
+) -> int:
+    """Delete remote files missing locally, protecting exclude-pattern matches.
+
+    The SDK's built-in sync deletes every remote-only file, even ones covered
+    by ignore patterns. Here orphans are computed against the unfiltered local
+    set and any orphan matching an ignore pattern is kept, so `exclude`
+    protects remote files on both the upload and the delete side.
+    """
+    remote_paths = {
+        file.path
+        for file in api.list_repo_files(studio_id, STUDIO_REPO_TYPE, recursive=True)
+        if file.type != "tree"
+    }
+    local_paths = collect_local_paths(local_dir)
+    orphans = remote_paths - local_paths
+    protected = {
+        path
+        for path in orphans
+        if any(fnmatch.fnmatch(path, pattern) for pattern in ignore_patterns)
+    }
+    to_delete = sorted(orphans - protected)
+
+    if protected:
+        print(
+            f"Mirror sync: keeping {len(protected)} remote file(s) "
+            "matched by exclude patterns: " + ", ".join(sorted(protected))
+        )
+    if not to_delete:
+        print("Mirror sync: no remote files to delete.")
+        return 0
+
+    print(f"Mirror sync: deleting {len(to_delete)} remote file(s) missing locally ...")
+    api.delete_files(
+        studio_id,
+        STUDIO_REPO_TYPE,
+        file_paths=to_delete,
+        commit_message=f"{commit_message} (sync: delete {len(to_delete)} file(s))",
+    )
+    return len(to_delete)
+
+
 def resolve_studio_id(api: HubApi, studio: str) -> str:
     if "/" in studio:
         return studio
@@ -88,8 +151,12 @@ def sync_studio(args) -> str:
     ignore_patterns = normalize_ignore_patterns(
         DEFAULT_IGNORE_PATTERNS + split_patterns(args.exclude)
     )
+    sync_remote = to_bool(args.sync_remote)
 
-    print(f"Syncing {local_dir} -> https://www.modelscope.cn/studios/{studio_id}")
+    print(
+        f"Syncing {local_dir} -> https://www.modelscope.cn/studios/{studio_id} "
+        f"(mode: {'mirror' if sync_remote else 'overwrite'})"
+    )
     try:
         api.upload_folder(
             repo_id=studio_id,
@@ -98,7 +165,7 @@ def sync_studio(args) -> str:
             commit_message=args.commit_message,
             ignore_patterns=ignore_patterns,
             use_cache=False,
-            sync_remote_repo=to_bool(args.sync_remote),
+            sync_remote_repo=False,
             disable_tqdm=not sys.stdout.isatty(),
         )
     except NotExistError:
@@ -106,6 +173,9 @@ def sync_studio(args) -> str:
             f"Studio {studio_id} does not exist. "
             "Create it on https://modelscope.cn/studios or pass --create true."
         ) from None
+
+    if sync_remote:
+        mirror_remote(api, studio_id, local_dir, ignore_patterns, args.commit_message)
 
     if to_bool(args.restart):
         print(f"Deep restarting studio {studio_id} ...")
@@ -133,10 +203,11 @@ def main() -> None:
     )
     parser.add_argument(
         "--exclude",
-        default="",
+        default="README.md,LICENSE,requirements.txt,.git*",
         help="Comma/newline separated entries excluded from the sync: "
         "folder/file names (matched at any depth) or fnmatch wildcards "
-        '(e.g. "assets,*.log,docs/private/**").',
+        '(e.g. "assets,*.log,docs/private/**", default: '
+        '"README.md,LICENSE,requirements.txt,.git*").',
     )
     parser.add_argument(
         "--create",
@@ -165,8 +236,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--sync-remote",
-        default="true",
-        help="Delete remote files missing locally (true/false, default: true).",
+        default="false",
+        help="Mirror sync when true: delete remote files missing locally, "
+        "but keep remote files matching --exclude (default: false = "
+        "overwrite-style sync, remote extras are kept).",
     )
     parser.add_argument(
         "--restart",
