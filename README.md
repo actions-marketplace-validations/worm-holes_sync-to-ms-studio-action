@@ -23,9 +23,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: worm-holes/sync-to-ms-studio-action@v1
+      - uses: worm-holes/sync-to-ms-studio-action@main
         with:
           token: ${{ secrets.MS_TOKEN }}
           studio: my-studio            # optional, defaults to the GitHub repo name
@@ -33,7 +33,7 @@ jobs:
           title: My Demo               # optional, used when creating
 ```
 
-> Note: the action assumes the calling workflow has checked out the repository first (`actions/checkout@v4`). It syncs the whole workspace (`local-dir: '.'`) by default.
+> Note: the action assumes the calling workflow has checked out the repository first (`actions/checkout@v5`). It syncs the whole workspace (`local-dir: '.'`) by default.
 
 ### Creating a ModelScope API token
 
@@ -70,9 +70,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: worm-holes/sync-to-ms-studio-action@v1
+      - uses: worm-holes/sync-to-ms-studio-action@main
         with:
           token: ${{ secrets.MS_TOKEN }}
           studio: my-org/my-studio
@@ -105,7 +105,7 @@ python sync.py --token <MS_TOKEN> --studio owner/name --local-dir .
 
 本 Action 会使用 PyPI 上的 `modelscope` SDK，把你仓库里的代码同步到 ModelScope 创空间，并在同步完成后对创空间执行**深度重启**（reset + restart，轮询等待空间重新变为 `Running`）。
 
-- 使用前提：工作流里先执行 `actions/checkout@v4` 检出代码。
+- 使用前提：工作流里先执行 `actions/checkout@v5` 检出代码。
 - `studio` 输入可以只写创空间名字（默认用 GitHub 仓库名），owner 自动取 token 对应的账号；也可以写全 `owner/name`。
 - 需要在 [modelscope.cn](https://modelscope.cn/my/myaccesstoken) 创建具备写权限的访问令牌，并存入仓库 Secrets。
 - 默认会把远端不存在的文件删除（`sync-remote: 'true'`），保证创空间和仓库代码完全一致；如不需要可设为 `'false'`。
@@ -113,7 +113,7 @@ python sync.py --token <MS_TOKEN> --studio owner/name --local-dir .
 - `exclude` 支持指定要排除的文件夹名/文件名（任意层级生效，类似 `.gitignore`），也支持 fnmatch 通配符，例如 `exclude: 'assets,*.log,docs/private/**'`。
 
 ```yaml
-- uses: worm-holes/sync-to-ms-studio-action@v1
+- uses: worm-holes/sync-to-ms-studio-action@main
   with:
     token: ${{ secrets.MS_TOKEN }}
     studio: my-studio
