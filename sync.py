@@ -12,9 +12,8 @@ STUDIO_REPO_TYPE = "studio"
 
 DEFAULT_IGNORE_PATTERNS = [
     "__pycache__",
-    "__pycache__/**",
+    ".ms_upload_cache",
     "*.pyc",
-    ".ms_upload_cache/**",
 ]
 
 
@@ -30,6 +29,33 @@ def split_patterns(value: str) -> list:
         for item in str(value or "").replace(",", "\n").splitlines()
         if item.strip()
     ]
+
+
+def normalize_ignore_patterns(patterns: list) -> list:
+    """Expand literal file/folder names to match at any depth.
+
+    The SDK matches fnmatch patterns against posix relative paths, so a bare
+    name like "assets" would only match the root entry. Expand slash-less
+    names the way .gitignore does (any depth), and path-like names to the
+    entry itself plus everything under it.
+    """
+    expanded = []
+    for pattern in patterns:
+        pattern = pattern.strip().replace("\\", "/")
+        while pattern.startswith("./"):
+            pattern = pattern[2:]
+        pattern = pattern.rstrip("/")
+        if not pattern:
+            continue
+        if any(ch in pattern for ch in "*?["):
+            expanded.append(pattern)
+        elif "/" in pattern:
+            expanded.extend([pattern, f"{pattern}/*"])
+        else:
+            expanded.extend(
+                [pattern, f"{pattern}/*", f"**/{pattern}", f"**/{pattern}/*"]
+            )
+    return list(dict.fromkeys(expanded))
 
 
 def resolve_studio_id(api: HubApi, studio: str) -> str:
@@ -61,7 +87,9 @@ def sync_studio(args) -> str:
         )
 
     local_dir = os.path.abspath(args.local_dir)
-    ignore_patterns = DEFAULT_IGNORE_PATTERNS + split_patterns(args.exclude)
+    ignore_patterns = normalize_ignore_patterns(
+        DEFAULT_IGNORE_PATTERNS + split_patterns(args.exclude)
+    )
 
     print(f"Syncing {local_dir} -> https://www.modelscope.cn/studios/{studio_id}")
     try:
@@ -108,7 +136,9 @@ def main() -> None:
     parser.add_argument(
         "--exclude",
         default="",
-        help="Comma/newline separated fnmatch patterns excluded from the sync.",
+        help="Comma/newline separated entries excluded from the sync: "
+        "folder/file names (matched at any depth) or fnmatch wildcards "
+        '(e.g. "assets,*.log,docs/private/**").',
     )
     parser.add_argument(
         "--create",

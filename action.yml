@@ -23,7 +23,10 @@ inputs:
     required: false
     default: '.'
   exclude:
-    description: 'Comma or newline separated fnmatch patterns excluded from the sync.'
+    description: >-
+      Comma or newline separated entries excluded from the sync:
+      folder/file names (matched at any depth, like .gitignore) or
+      fnmatch wildcard patterns, e.g. "assets,*.log,docs/private/**".
     required: false
     default: '.github/**'
   create:
