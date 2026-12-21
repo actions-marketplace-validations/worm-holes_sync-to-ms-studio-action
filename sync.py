@@ -3,9 +3,9 @@
 
 import os
 import sys
+import hashlib
 import fnmatch
 import argparse
-import hashlib
 from pathlib import Path
 from modelscope import HubApi
 from modelscope.hub.errors import NotExistError
@@ -15,7 +15,6 @@ from modelscope_hub.constants import (
 from restart import restart_studio
 
 STUDIO_REPO_TYPE = "studio"
-
 DEFAULT_IGNORE_PATTERNS = [
     "__pycache__",
     ".ms_upload_cache",
@@ -27,6 +26,7 @@ DEFAULT_IGNORE_PATTERNS = [
 def to_bool(value) -> bool:
     if isinstance(value, bool):
         return value
+
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -38,9 +38,8 @@ def split_patterns(value: str) -> list:
     ]
 
 
-def normalize_ignore_patterns(patterns: list) -> list:
+def normalize_ignore_patterns(patterns: list[str]) -> list:
     """Expand literal file/folder names to match at any depth.
-
     The SDK matches fnmatch patterns against posix relative paths, so a bare
     name like "assets" would only match the root entry. Expand slash-less
     names the way .gitignore does (any depth), and path-like names to the
@@ -51,6 +50,7 @@ def normalize_ignore_patterns(patterns: list) -> list:
         pattern = pattern.strip().replace("\\", "/")
         while pattern.startswith("./"):
             pattern = pattern[2:]
+
         pattern = pattern.rstrip("/")
         if not pattern:
             continue
@@ -62,12 +62,12 @@ def normalize_ignore_patterns(patterns: list) -> list:
             expanded.extend(
                 [pattern, f"{pattern}/*", f"**/{pattern}", f"**/{pattern}/*"]
             )
+
     return list(dict.fromkeys(expanded))
 
 
 def collect_local_paths(local_dir: str) -> set:
     """All file paths on disk relative to local_dir (posix), unfiltered.
-
     Mirrors the SDK's orphan-detection baseline: every file present locally
     (including excluded ones) counts as "not an orphan".
     """
@@ -84,6 +84,7 @@ def file_sha256(path: Path) -> str:
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             digest.update(chunk)
+
     return digest.hexdigest()
 
 
@@ -93,12 +94,12 @@ def git_blob_sha1(path: Path) -> str:
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             digest.update(chunk)
+
     return digest.hexdigest()
 
 
 def entry_is_changed(entry, local_file: Path) -> bool:
     """True unless the remote entry provably matches the local file.
-
     Prefer the server sha256, then the git blob id; when neither hash is
     available the file is conservatively treated as changed so a stale
     studio can never be skipped.
@@ -109,6 +110,7 @@ def entry_is_changed(entry, local_file: Path) -> bool:
         return file_sha256(local_file) != entry.sha256
     if entry.blob_id:
         return git_blob_sha1(local_file) != entry.blob_id
+
     return True
 
 
@@ -158,6 +160,7 @@ def compute_deletions(
             f"Mirror sync: keeping {len(protected)} remote file(s) "
             "matched by exclude patterns: " + ", ".join(sorted(protected))
         )
+
     return sorted(orphans - protected)
 
 
@@ -167,6 +170,7 @@ def delete_remote(
     if not deletions:
         print("Mirror sync: no remote files to delete.")
         return 0
+
     print(f"Mirror sync: deleting {len(deletions)} remote file(s) missing locally ...")
     api.delete_files(
         studio_id,
@@ -190,7 +194,6 @@ def sync_studio(args) -> str:
 
     api = HubApi(token=args.token)
     studio_id = resolve_studio_id(api, args.studio)
-
     if to_bool(args.create) and not api.repo_exists(
         studio_id, repo_type=STUDIO_REPO_TYPE
     ):
@@ -212,7 +215,6 @@ def sync_studio(args) -> str:
     upload_ignore = ignore_patterns + SDK_DEFAULT_IGNORE_PATTERNS
     sync_remote = to_bool(args.sync_remote)
     force = to_bool(args.force)
-
     try:
         remote_files = fetch_remote_files(api, studio_id)
     except NotExistError:
@@ -239,7 +241,9 @@ def sync_studio(args) -> str:
             preview = ", ".join(upload_changes[:10])
             if len(upload_changes) > 10:
                 preview += f", ... ({len(upload_changes) - 10} more)"
+
             print(f"Changed files: {preview}")
+
     else:
         print("Force mode: skipping change detection.")
         deletions = (
@@ -263,6 +267,7 @@ def sync_studio(args) -> str:
             sync_remote_repo=False,
             disable_tqdm=not sys.stdout.isatty(),
         )
+
     except NotExistError:
         raise SystemExit(
             f"Studio {studio_id} does not exist. "
@@ -354,7 +359,6 @@ def main() -> None:
         help="Seconds to wait between restart status polls (default: 5).",
     )
     args = parser.parse_args()
-
     studio_id = sync_studio(args)
     print(f"Done: https://www.modelscope.cn/studios/{studio_id}")
 
