@@ -99,16 +99,50 @@ def git_blob_sha1(path: Path) -> str:
     return digest.hexdigest()
 
 
+def file_sha256_crlf_normalized(path: Path) -> str | None:
+    """sha256 of a text file with CRLF normalized to LF; None for binary
+    files (anything containing a NUL byte).
+    """
+    digest = hashlib.sha256()
+    carry = b""
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            if b"\x00" in chunk:
+                return None
+            if carry:
+                chunk = carry + chunk
+                carry = b""
+            if chunk.endswith(b"\r"):
+                carry = b"\r"
+                chunk = chunk[:-1]
+
+            digest.update(chunk.replace(b"\r\n", b"\n"))
+
+    if carry:
+        digest.update(carry)
+    return digest.hexdigest()
+
+
 def entry_is_changed(entry, local_file: Path) -> bool:
     """True unless the remote entry provably matches the local file.
     Prefer the server sha256, then the git blob id; when neither hash is
     available the file is conservatively treated as changed so a stale
-    studio can never be skipped.
+    studio can never be skipped. Text files are also compared with CRLF
+    normalized to LF: a GitHub checkout may store CRLF while the studio
+    holds the identical code with LF endings.
     """
+    if entry.sha256:
+        if (
+            entry.size == local_file.stat().st_size
+            and file_sha256(local_file) == entry.sha256
+        ):
+            return False
+
+        normalized = file_sha256_crlf_normalized(local_file)
+        return normalized is None or normalized != entry.sha256
+
     if entry.size != local_file.stat().st_size:
         return True
-    if entry.sha256:
-        return file_sha256(local_file) != entry.sha256
     if entry.blob_id:
         return git_blob_sha1(local_file) != entry.blob_id
 
