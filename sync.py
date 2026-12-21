@@ -122,6 +122,7 @@ def parse_studio_files(body: dict) -> dict:
     for entry in entries:
         if entry.get("Type") == "tree":
             continue
+
         path = entry.get("Path") or ""
         remote[path] = SimpleNamespace(
             path=path,
@@ -135,7 +136,6 @@ def parse_studio_files(body: dict) -> dict:
 
 def fetch_remote_files(api: HubApi, studio_id: str) -> dict:
     """Remote blob listing of a studio, via the authenticated SDK session.
-
     The SDK's list_repo_files routes studio reads to /api/v1/studios/...,
     which the server answers with 404; studios live under the singular
     /api/v1/studio/... namespace (the same one restart.py uses for the
@@ -216,6 +216,7 @@ def delete_remote(
 def resolve_studio_id(api: HubApi, studio: str) -> str:
     if "/" in studio:
         return studio
+
     user = api.whoami()
     return f"{user.username}/{studio}"
 
