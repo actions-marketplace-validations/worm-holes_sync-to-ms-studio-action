@@ -1,10 +1,10 @@
-name: 'Sync to ModelScope Studio'
+name: "Sync to ModelScope Studio"
 description: >-
   Sync repository code to a ModelScope Studio (创空间) and deep-restart the space.
-author: 'worm-holes'
+author: "worm-holes"
 branding:
-  icon: 'refresh-cw'
-  color: 'purple'
+  icon: "refresh-cw"
+  color: "purple"
 
 inputs:
   token:
@@ -19,9 +19,9 @@ inputs:
     required: false
     default: ${{ github.event.repository.name }}
   local-dir:
-    description: 'Local directory to sync, relative to the workspace.'
+    description: "Local directory to sync, relative to the workspace."
     required: false
-    default: '.'
+    default: "."
   exclude:
     description: >-
       Comma or newline separated entries excluded from the sync:
@@ -29,38 +29,38 @@ inputs:
       fnmatch wildcard patterns, e.g. "assets,*.log,docs/private/**".
       Set to '' to sync everything.
     required: false
-    default: 'README.md,LICENSE,requirements.txt,.git*'
+    default: "README.md,LICENSE,requirements.txt,.git*"
   create:
-    description: 'Create the studio when it does not exist (true/false).'
+    description: "Create the studio when it does not exist (true/false)."
     required: false
-    default: 'false'
+    default: "false"
   visibility:
-    description: 'Studio visibility used when creating: public or private.'
+    description: "Studio visibility used when creating: public or private."
     required: false
-    default: 'public'
+    default: "public"
   title:
-    description: 'Display name of the studio, used when creating.'
+    description: "Display name of the studio, used when creating."
     required: false
-    default: ''
+    default: ""
   description:
-    description: 'Description of the studio, used when creating.'
+    description: "Description of the studio, used when creating."
     required: false
-    default: ''
+    default: ""
   commit-message:
-    description: 'Commit message of the sync commit on ModelScope.'
+    description: "Commit message of the sync commit on ModelScope."
     required: false
-    default: 'Sync from GitHub Actions'
+    default: "Sync from GitHub Actions"
   sync-remote:
     description: >-
       Overwrite-style sync by default (remote extras are kept).
       Set 'true' for mirror sync: delete remote files that are missing
       locally, except remote files matching 'exclude' (those are kept).
     required: false
-    default: 'false'
+    default: "false"
   restart:
-    description: 'Deep restart the studio after syncing (true/false).'
+    description: "Deep restart the studio after syncing (true/false)."
     required: false
-    default: 'true'
+    default: "true"
 
 runs:
   using: composite
@@ -68,7 +68,7 @@ runs:
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
-        python-version: '3.11'
+        python-version: "3.11"
 
     - name: Install ModelScope SDK
       shell: bash

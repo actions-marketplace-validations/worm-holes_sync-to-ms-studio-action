@@ -3,8 +3,8 @@
 
 import os
 import sys
-import argparse
 import fnmatch
+import argparse
 from pathlib import Path
 from modelscope import HubApi
 from modelscope.hub.errors import NotExistError
