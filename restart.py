@@ -5,28 +5,19 @@ import requests
 from modelscope import HubApi
 
 
-def latest_chrome_ver(stable=True):
-    ver: str = requests.get(
-        "https://modelscope.cn/models/Genius-Society/syncers/resolve/master/chrome/version"
-    ).text.strip()
-    if stable:
-        ver = ver.split(".")[0] + ".0.0.0"
-
-    return ver
-
-
 def restart_studio(
     token: str,
     repo=os.getenv("GITHUB_REPOSITORY"),
     endpoint="https://www.modelscope.cn",
     hold=5,
 ):
+    print(f"正在重启创空间 {repo} ...")
     repo_page = f"{endpoint}/studios/{repo}"
     status_api = f"{endpoint}/api/v1/studio/{repo}/status"
     reboot_api = f"{endpoint}/api/v1/studio/{repo}/reset_restart"
     try:
         header = {
-            "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{latest_chrome_ver()}.0.0.0 Safari/537.36",
+            "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36",
             "Cookie": token2ck(token),
         }
         response = requests.put(reboot_api, headers=header)
