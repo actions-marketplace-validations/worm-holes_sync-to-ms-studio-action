@@ -7,6 +7,7 @@ import hashlib
 import fnmatch
 import argparse
 from pathlib import Path
+from types import SimpleNamespace
 from modelscope import HubApi
 from modelscope.hub.errors import NotExistError
 from modelscope_hub.constants import (
@@ -114,12 +115,43 @@ def entry_is_changed(entry, local_file: Path) -> bool:
     return True
 
 
+def parse_studio_files(body: dict) -> dict:
+    """Parse the studio repo/files response into {path: entry} for blobs."""
+    entries = (body.get("Data") or {}).get("Files") or []
+    remote = {}
+    for entry in entries:
+        if entry.get("Type") == "tree":
+            continue
+        path = entry.get("Path") or ""
+        remote[path] = SimpleNamespace(
+            path=path,
+            size=int(entry.get("Size") or 0),
+            sha256=entry.get("Sha256") or None,
+            blob_id=None,
+        )
+
+    return remote
+
+
 def fetch_remote_files(api: HubApi, studio_id: str) -> dict:
-    return {
-        file.path: file
-        for file in api.list_repo_files(studio_id, STUDIO_REPO_TYPE, recursive=True)
-        if file.type != "tree"
-    }
+    """Remote blob listing of a studio, via the authenticated SDK session.
+
+    The SDK's list_repo_files routes studio reads to /api/v1/studios/...,
+    which the server answers with 404; studios live under the singular
+    /api/v1/studio/... namespace (the same one restart.py uses for the
+    status/reset endpoints).
+    """
+    endpoint = getattr(api, "endpoint", None) or "https://www.modelscope.cn"
+    resp = api.session.get(
+        f"{endpoint}/api/v1/studio/{studio_id}/repo/files",
+        params={"Revision": "master", "Recursive": "True"},
+        timeout=30,
+    )
+    if resp.status_code == 404:
+        raise NotExistError(f"Studio {studio_id} does not exist")
+
+    resp.raise_for_status()
+    return parse_studio_files(resp.json())
 
 
 def compute_upload_changes(
@@ -193,6 +225,7 @@ def sync_studio(args) -> str:
         raise SystemExit("No ModelScope token provided: pass --token or set MS_TOKEN.")
 
     api = HubApi(token=args.token)
+    api.login(args.token)
     studio_id = resolve_studio_id(api, args.studio)
     if to_bool(args.create) and not api.repo_exists(
         studio_id, repo_type=STUDIO_REPO_TYPE
