@@ -5,9 +5,13 @@ import os
 import sys
 import fnmatch
 import argparse
+import hashlib
 from pathlib import Path
 from modelscope import HubApi
 from modelscope.hub.errors import NotExistError
+from modelscope_hub.constants import (
+    DEFAULT_IGNORE_PATTERNS as SDK_DEFAULT_IGNORE_PATTERNS,
+)
 from restart import restart_studio
 
 STUDIO_REPO_TYPE = "studio"
@@ -15,6 +19,7 @@ STUDIO_REPO_TYPE = "studio"
 DEFAULT_IGNORE_PATTERNS = [
     "__pycache__",
     ".ms_upload_cache",
+    ".ms_upload_progress",
     "*.pyc",
 ]
 
@@ -74,51 +79,102 @@ def collect_local_paths(local_dir: str) -> set:
     }
 
 
-def mirror_remote(
-    api: HubApi,
-    studio_id: str,
-    local_dir: str,
-    ignore_patterns: list,
-    commit_message: str,
-) -> int:
-    """Delete remote files missing locally, protecting exclude-pattern matches.
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
-    The SDK's built-in sync deletes every remote-only file, even ones covered
-    by ignore patterns. Here orphans are computed against the unfiltered local
-    set and any orphan matching an ignore pattern is kept, so `exclude`
-    protects remote files on both the upload and the delete side.
+
+def git_blob_sha1(path: Path) -> str:
+    size = path.stat().st_size
+    digest = hashlib.sha1(f"blob {size}\0".encode())
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def entry_is_changed(entry, local_file: Path) -> bool:
+    """True unless the remote entry provably matches the local file.
+
+    Prefer the server sha256, then the git blob id; when neither hash is
+    available the file is conservatively treated as changed so a stale
+    studio can never be skipped.
     """
-    remote_paths = {
-        file.path
+    if entry.size != local_file.stat().st_size:
+        return True
+    if entry.sha256:
+        return file_sha256(local_file) != entry.sha256
+    if entry.blob_id:
+        return git_blob_sha1(local_file) != entry.blob_id
+    return True
+
+
+def fetch_remote_files(api: HubApi, studio_id: str) -> dict:
+    return {
+        file.path: file
         for file in api.list_repo_files(studio_id, STUDIO_REPO_TYPE, recursive=True)
         if file.type != "tree"
     }
+
+
+def compute_upload_changes(
+    remote_files: dict, local_dir: str, upload_ignore: list
+) -> list:
+    """Local files (upload candidates) that are new or differ from remote."""
+    folder = Path(local_dir).resolve()
+    candidates = sorted(
+        path.relative_to(folder).as_posix()
+        for path in folder.glob("**/*")
+        if path.is_file()
+        and not any(
+            fnmatch.fnmatch(path.relative_to(folder).as_posix(), pattern)
+            for pattern in upload_ignore
+        )
+    )
+    return [
+        relpath
+        for relpath in candidates
+        if relpath not in remote_files
+        or entry_is_changed(remote_files[relpath], folder / relpath)
+    ]
+
+
+def compute_deletions(
+    remote_files: dict, local_dir: str, ignore_patterns: list
+) -> list:
+    """Remote files to delete in mirror mode, protecting exclude matches."""
     local_paths = collect_local_paths(local_dir)
-    orphans = remote_paths - local_paths
+    orphans = set(remote_files) - local_paths
     protected = {
         path
         for path in orphans
         if any(fnmatch.fnmatch(path, pattern) for pattern in ignore_patterns)
     }
-    to_delete = sorted(orphans - protected)
-
     if protected:
         print(
             f"Mirror sync: keeping {len(protected)} remote file(s) "
             "matched by exclude patterns: " + ", ".join(sorted(protected))
         )
-    if not to_delete:
+    return sorted(orphans - protected)
+
+
+def delete_remote(
+    api: HubApi, studio_id: str, deletions: list, commit_message: str
+) -> int:
+    if not deletions:
         print("Mirror sync: no remote files to delete.")
         return 0
-
-    print(f"Mirror sync: deleting {len(to_delete)} remote file(s) missing locally ...")
+    print(f"Mirror sync: deleting {len(deletions)} remote file(s) missing locally ...")
     api.delete_files(
         studio_id,
         STUDIO_REPO_TYPE,
-        file_paths=to_delete,
-        commit_message=f"{commit_message} (sync: delete {len(to_delete)} file(s))",
+        file_paths=deletions,
+        commit_message=f"{commit_message} (sync: delete {len(deletions)} file(s))",
     )
-    return len(to_delete)
+    return len(deletions)
 
 
 def resolve_studio_id(api: HubApi, studio: str) -> str:
@@ -151,7 +207,46 @@ def sync_studio(args) -> str:
     ignore_patterns = normalize_ignore_patterns(
         DEFAULT_IGNORE_PATTERNS + split_patterns(args.exclude)
     )
+    # upload_folder internally appends its own defaults (.git/.cache/...);
+    # mirror them here so change detection and upload see the same set.
+    upload_ignore = ignore_patterns + SDK_DEFAULT_IGNORE_PATTERNS
     sync_remote = to_bool(args.sync_remote)
+    force = to_bool(args.force)
+
+    try:
+        remote_files = fetch_remote_files(api, studio_id)
+    except NotExistError:
+        raise SystemExit(
+            f"Studio {studio_id} does not exist. "
+            "Create it on https://modelscope.cn/studios or pass --create true."
+        ) from None
+
+    if not force:
+        upload_changes = compute_upload_changes(remote_files, local_dir, upload_ignore)
+        deletions = (
+            compute_deletions(remote_files, local_dir, ignore_patterns)
+            if sync_remote
+            else []
+        )
+        if not upload_changes and not deletions:
+            print(f"No changes detected on {studio_id} — skipping sync and restart.")
+            return studio_id
+        print(
+            f"Changes detected: {len(upload_changes)} file(s) to upload"
+            + (f", {len(deletions)} to delete" if sync_remote else "")
+        )
+        if upload_changes:
+            preview = ", ".join(upload_changes[:10])
+            if len(upload_changes) > 10:
+                preview += f", ... ({len(upload_changes) - 10} more)"
+            print(f"Changed files: {preview}")
+    else:
+        print("Force mode: skipping change detection.")
+        deletions = (
+            compute_deletions(remote_files, local_dir, ignore_patterns)
+            if sync_remote
+            else []
+        )
 
     print(
         f"Syncing {local_dir} -> https://www.modelscope.cn/studios/{studio_id} "
@@ -175,7 +270,7 @@ def sync_studio(args) -> str:
         ) from None
 
     if sync_remote:
-        mirror_remote(api, studio_id, local_dir, ignore_patterns, args.commit_message)
+        delete_remote(api, studio_id, deletions, args.commit_message)
 
     if to_bool(args.restart):
         print(f"Deep restarting studio {studio_id} ...")
@@ -240,6 +335,12 @@ def main() -> None:
         help="Mirror sync when true: delete remote files missing locally, "
         "but keep remote files matching --exclude (default: false = "
         "overwrite-style sync, remote extras are kept).",
+    )
+    parser.add_argument(
+        "--force",
+        default="false",
+        help="Skip change detection and always sync + restart "
+        "(true/false, default: false).",
     )
     parser.add_argument(
         "--restart",

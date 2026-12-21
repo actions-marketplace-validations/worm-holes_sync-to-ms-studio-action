@@ -57,6 +57,13 @@ inputs:
       locally, except remote files matching 'exclude' (those are kept).
     required: false
     default: "false"
+  force:
+    description: >-
+      Skip change detection and always sync + restart. By default the action
+      compares local files against the studio and skips sync/restart entirely
+      when nothing changed.
+    required: false
+    default: "false"
   restart:
     description: "Deep restart the studio after syncing (true/false)."
     required: false
@@ -89,4 +96,5 @@ runs:
           --description "${{ inputs.description }}" \
           --commit-message "${{ inputs.commit_message }}" \
           --sync-remote "${{ inputs.sync_remote }}" \
+          --force "${{ inputs.force }}" \
           --restart "${{ inputs.restart }}"
