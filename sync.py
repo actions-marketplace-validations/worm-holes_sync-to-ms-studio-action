@@ -188,12 +188,10 @@ def fetch_remote_files(api: HubApi, studio_id: str) -> dict:
     return parse_studio_files(resp.json())
 
 
-def compute_upload_changes(
-    remote_files: dict, local_dir: str, upload_ignore: list
-) -> list:
-    """Local files (upload candidates) that are new or differ from remote."""
+def collect_upload_paths(local_dir: str, upload_ignore: list) -> list:
+    """Local files eligible for upload (not matching upload_ignore), sorted."""
     folder = Path(local_dir).resolve()
-    candidates = sorted(
+    return sorted(
         path.relative_to(folder).as_posix()
         for path in folder.glob("**/*")
         if path.is_file()
@@ -202,9 +200,16 @@ def compute_upload_changes(
             for pattern in upload_ignore
         )
     )
+
+
+def compute_upload_changes(
+    remote_files: dict, upload_paths: list, local_dir: str
+) -> list:
+    """Upload candidates that are new or differ from remote."""
+    folder = Path(local_dir).resolve()
     return [
         relpath
-        for relpath in candidates
+        for relpath in upload_paths
         if relpath not in remote_files
         or entry_is_changed(remote_files[relpath], folder / relpath)
     ]
@@ -230,14 +235,35 @@ def compute_deletions(
     return sorted(orphans - protected)
 
 
+def compute_wipe_deletions(remote_files: dict, ignore_patterns: list) -> list:
+    """Every remote file except exclude-protected ones.
+
+    Used for the default clear-then-overlay sync: the remote repo is first
+    emptied of anything not matched by the exclude patterns so no stale or
+    leftover file survives, before the local files are uploaded on top.
+    """
+    protected = {
+        path
+        for path in remote_files
+        if any(fnmatch.fnmatch(path, pattern) for pattern in ignore_patterns)
+    }
+    if protected:
+        print(
+            f"Keeping {len(protected)} remote file(s) matched by exclude patterns: "
+            + ", ".join(sorted(protected))
+        )
+
+    return sorted(set(remote_files) - protected)
+
+
 def delete_remote(
     api: HubApi, studio_id: str, deletions: list, commit_message: str
 ) -> int:
     if not deletions:
-        print("Mirror sync: no remote files to delete.")
+        print("No remote files to delete.")
         return 0
 
-    print(f"Mirror sync: deleting {len(deletions)} remote file(s) missing locally ...")
+    print(f"Deleting {len(deletions)} remote file(s) ...")
     api.delete_files(
         studio_id,
         STUDIO_REPO_TYPE,
@@ -291,19 +317,23 @@ def sync_studio(args) -> str:
             "Create it on https://modelscope.cn/studios or pass --create true."
         ) from None
 
+    upload_paths = collect_upload_paths(local_dir, upload_ignore)
     if not force:
-        upload_changes = compute_upload_changes(remote_files, local_dir, upload_ignore)
-        deletions = (
-            compute_deletions(remote_files, local_dir, ignore_patterns)
-            if sync_remote
-            else []
-        )
-        if not upload_changes and not deletions:
+        upload_changes = compute_upload_changes(remote_files, upload_paths, local_dir)
+        if sync_remote:
+            deletions = compute_deletions(remote_files, local_dir, ignore_patterns)
+            skip = not upload_changes and not deletions
+        else:
+            deletions = compute_wipe_deletions(remote_files, ignore_patterns)
+            extras = sorted(set(deletions) - set(upload_paths))
+            skip = not upload_changes and not extras
+
+        if skip:
             print(f"No changes detected on {studio_id} — skipping sync and restart.")
             return studio_id
         print(
             f"Changes detected: {len(upload_changes)} file(s) to upload"
-            + (f", {len(deletions)} to delete" if sync_remote else "")
+            + (f", {len(deletions)} to delete" if deletions else "")
         )
         if upload_changes:
             preview = ", ".join(upload_changes[:10])
@@ -317,24 +347,33 @@ def sync_studio(args) -> str:
         deletions = (
             compute_deletions(remote_files, local_dir, ignore_patterns)
             if sync_remote
-            else []
+            else compute_wipe_deletions(remote_files, ignore_patterns)
         )
 
     print(
         f"Syncing {local_dir} -> https://www.modelscope.cn/studios/{studio_id} "
-        f"(mode: {'mirror' if sync_remote else 'overwrite'})"
+        f"(mode: {'mirror' if sync_remote else 'clear + overlay'})"
     )
     try:
-        api.upload_folder(
-            repo_id=studio_id,
-            repo_type=STUDIO_REPO_TYPE,
-            folder_path=local_dir,
-            commit_message=args.commit_message,
-            ignore_patterns=ignore_patterns,
-            use_cache=False,
-            sync_remote_repo=False,
-            disable_tqdm=not sys.stdout.isatty(),
-        )
+        if not sync_remote:
+            # Clear-then-overlay: remove every remote file that is not matched
+            # by exclude first, so nothing stale survives, then upload.
+            delete_remote(api, studio_id, deletions, args.commit_message)
+
+        if upload_paths:
+            api.upload_folder(
+                repo_id=studio_id,
+                repo_type=STUDIO_REPO_TYPE,
+                folder_path=local_dir,
+                commit_message=args.commit_message,
+                ignore_patterns=ignore_patterns,
+                use_cache=False,
+                sync_remote_repo=False,
+                disable_tqdm=not sys.stdout.isatty(),
+            )
+
+        else:
+            print("No local files to upload (everything excluded).")
 
     except NotExistError:
         raise SystemExit(
@@ -405,9 +444,11 @@ def main() -> None:
     parser.add_argument(
         "--sync-remote",
         default="false",
-        help="Mirror sync when true: delete remote files missing locally, "
-        "but keep remote files matching --exclude (default: false = "
-        "overwrite-style sync, remote extras are kept).",
+        help="Mirror sync when true: upload, then delete remote files "
+        "missing locally, keeping remote files matching --exclude. "
+        "Default (false): clear + overlay - every remote file not "
+        "matching --exclude is deleted first, then the local files are "
+        "uploaded, so nothing stale survives.",
     )
     parser.add_argument(
         "--force",

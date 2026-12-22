@@ -52,9 +52,12 @@ inputs:
     default: "Sync from GitHub Actions"
   sync-remote:
     description: >-
-      Overwrite-style sync by default (remote extras are kept).
-      Set 'true' for mirror sync: delete remote files that are missing
-      locally, except remote files matching 'exclude' (those are kept).
+      By default the existing studio is fully replaced: every remote file
+      NOT matching 'exclude' is deleted first, then all local files NOT
+      matching 'exclude' are uploaded (clear + overlay, no leftovers).
+      Set 'true' for mirror sync: upload first, then delete remote files
+      that are missing locally, except remote files matching 'exclude'
+      (those are kept).
     required: false
     default: "false"
   force:
