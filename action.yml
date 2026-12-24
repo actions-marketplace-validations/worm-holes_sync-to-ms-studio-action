@@ -97,10 +97,11 @@ runs:
       shell: bash
       env:
         MS_TOKEN: ${{ inputs.token }}
+        MS_REPO_TYPE: ${{ inputs.repo_type }}
       run: |
         python "${{ github.action_path }}/sync.py" \
           --studio "${{ inputs.studio }}" \
-          --repo-type "${{ inputs.repo_type || 'studio' }}" \
+          --repo-type "${MS_REPO_TYPE:-studio}" \
           --local-dir "${{ inputs.local_dir }}" \
           --exclude "${{ inputs.exclude }}" \
           --create "${{ inputs.create }}" \
