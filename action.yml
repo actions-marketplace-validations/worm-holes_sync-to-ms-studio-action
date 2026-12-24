@@ -1,6 +1,8 @@
-name: "Sync to ModelScope Studio"
+name: "Sync to ModelScope"
 description: >-
-  Sync repository code to a ModelScope Studio (创空间) and deep-restart the space.
+  Sync repository code to a ModelScope Studio (创空间), Model, or Dataset.
+  Studios are deep-restarted after syncing when changes were detected;
+  models and datasets are only synced, never restarted.
 author: "worm-holes"
 branding:
   icon: "refresh-cw"
@@ -14,10 +16,17 @@ inputs:
     required: true
   studio:
     description: >-
-      ModelScope studio id: "owner/name" or just "name"
+      ModelScope repo id: "owner/name" or just "name"
       (when only a name is given, the owner defaults to the token account).
     required: false
     default: ${{ github.event.repository.name }}
+  repo-type:
+    description: >-
+      ModelScope repo type to sync to: 'studio' (创空间), 'model' or 'dataset'.
+      Studios are deep-restarted after syncing when changes were detected;
+      models and datasets are only synced, never restarted.
+    required: false
+    default: "studio"
   local-dir:
     description: "Local directory to sync, relative to the workspace."
     required: false
@@ -68,7 +77,7 @@ inputs:
     required: false
     default: "false"
   restart:
-    description: "Deep restart the studio after syncing (true/false)."
+    description: "Deep restart the studio after syncing (studios only, true/false)."
     required: false
     default: "true"
 
@@ -84,13 +93,14 @@ runs:
       shell: bash
       run: pip install -r "${{ github.action_path }}/requirements.txt"
 
-    - name: Sync to ModelScope Studio and deep restart
+    - name: Sync to ModelScope
       shell: bash
       env:
         MS_TOKEN: ${{ inputs.token }}
       run: |
         python "${{ github.action_path }}/sync.py" \
           --studio "${{ inputs.studio }}" \
+          --repo-type "${{ inputs.repo_type }}" \
           --local-dir "${{ inputs.local_dir }}" \
           --exclude "${{ inputs.exclude }}" \
           --create "${{ inputs.create }}" \

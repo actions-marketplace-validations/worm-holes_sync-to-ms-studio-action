@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Sync a local directory to a ModelScope Studio and deep-restart the space."""
+"""Sync a local directory to a ModelScope repo (Studio/Model/Dataset).
+
+Studios are deep-restarted after syncing when changes were detected;
+models and datasets are only synced, never restarted.
+"""
 
 import os
 import sys
@@ -16,6 +20,12 @@ from modelscope_hub.constants import (
 from restart import restart_studio
 
 STUDIO_REPO_TYPE = "studio"
+REPO_TYPES = ("studio", "model", "dataset")
+REPO_TYPE_INFO = {
+    "studio": {"label": "Studio", "url": "studios"},
+    "model": {"label": "Model", "url": "models"},
+    "dataset": {"label": "Dataset", "url": "datasets"},
+}
 DEFAULT_IGNORE_PATTERNS = [
     "__pycache__",
     ".ms_upload_cache",
@@ -168,21 +178,36 @@ def parse_studio_files(body: dict) -> dict:
     return remote
 
 
-def fetch_remote_files(api: HubApi, studio_id: str) -> dict:
-    """Remote blob listing of a studio, via the authenticated SDK session.
-    The SDK's list_repo_files routes studio reads to /api/v1/studios/...,
-    which the server answers with 404; studios live under the singular
-    /api/v1/studio/... namespace (the same one restart.py uses for the
-    status/reset endpoints).
+def fetch_remote_files(api: HubApi, repo_id: str, repo_type: str) -> dict:
+    """Remote blob listing of a repo, via the authenticated SDK session.
+
+    Studios must use the singular /api/v1/studio/... namespace (the SDK
+    routes studio reads to /api/v1/studios/..., which the server answers
+    with 404). Models and datasets go through the SDK's own listing, which
+    handles pagination and truncation.
     """
+    if repo_type != STUDIO_REPO_TYPE:
+        return {
+            entry.path: SimpleNamespace(
+                path=entry.path,
+                size=entry.size,
+                sha256=entry.sha256,
+                blob_id=entry.blob_id,
+            )
+            for entry in api.list_repo_files(
+                repo_id, repo_type=repo_type, revision="master", recursive=True
+            )
+            if entry.path and entry.type != "tree"
+        }
+
     endpoint = getattr(api, "endpoint", None) or "https://www.modelscope.cn"
     resp = api.session.get(
-        f"{endpoint}/api/v1/studio/{studio_id}/repo/files",
+        f"{endpoint}/api/v1/studio/{repo_id}/repo/files",
         params={"Revision": "master", "Recursive": "True"},
         timeout=30,
     )
     if resp.status_code == 404:
-        raise NotExistError(f"Studio {studio_id} does not exist")
+        raise NotExistError(f"Studio {repo_id} does not exist")
 
     resp.raise_for_status()
     return parse_studio_files(resp.json())
@@ -257,7 +282,7 @@ def compute_wipe_deletions(remote_files: dict, ignore_patterns: list) -> list:
 
 
 def delete_remote(
-    api: HubApi, studio_id: str, deletions: list, commit_message: str
+    api: HubApi, repo_id: str, repo_type: str, deletions: list, commit_message: str
 ) -> int:
     if not deletions:
         print("No remote files to delete.")
@@ -265,36 +290,47 @@ def delete_remote(
 
     print(f"Deleting {len(deletions)} remote file(s) ...")
     api.delete_files(
-        studio_id,
-        STUDIO_REPO_TYPE,
+        repo_id,
+        repo_type,
         file_paths=deletions,
         commit_message=f"{commit_message} (sync: delete {len(deletions)} file(s))",
     )
     return len(deletions)
 
 
-def resolve_studio_id(api: HubApi, studio: str) -> str:
-    if "/" in studio:
-        return studio
+def resolve_repo_id(api: HubApi, repo: str) -> str:
+    if "/" in repo:
+        return repo
 
     user = api.whoami()
-    return f"{user.username}/{studio}"
+    return f"{user.username}/{repo}"
 
 
-def sync_studio(args) -> str:
+def repo_url(repo_id: str, repo_type: str) -> str:
+    return f"https://www.modelscope.cn/{REPO_TYPE_INFO[repo_type]['url']}/{repo_id}"
+
+
+def sync_repo(args) -> str:
     if not args.token:
         raise SystemExit("No ModelScope token provided: pass --token or set MS_TOKEN.")
 
+    repo_type = (args.repo_type or STUDIO_REPO_TYPE).strip().lower()
+    if repo_type not in REPO_TYPES:
+        raise SystemExit(
+            f"Invalid repo type {repo_type!r}: expected one of {', '.join(REPO_TYPES)}."
+        )
+
+    label = REPO_TYPE_INFO[repo_type]["label"]
+    is_studio = repo_type == STUDIO_REPO_TYPE
+
     api = HubApi(token=args.token)
     api.login(args.token)
-    studio_id = resolve_studio_id(api, args.studio)
-    if to_bool(args.create) and not api.repo_exists(
-        studio_id, repo_type=STUDIO_REPO_TYPE
-    ):
-        print(f"Studio {studio_id} does not exist, creating it ...")
+    repo_id = resolve_repo_id(api, args.studio)
+    if to_bool(args.create) and not api.repo_exists(repo_id, repo_type=repo_type):
+        print(f"{label} {repo_id} does not exist, creating it ...")
         api.create_repo(
-            studio_id,
-            repo_type=STUDIO_REPO_TYPE,
+            repo_id,
+            repo_type=repo_type,
             visibility=args.visibility or "public",
             chinese_name=args.title or None,
             description=args.description or None,
@@ -310,11 +346,11 @@ def sync_studio(args) -> str:
     sync_remote = to_bool(args.sync_remote)
     force = to_bool(args.force)
     try:
-        remote_files = fetch_remote_files(api, studio_id)
+        remote_files = fetch_remote_files(api, repo_id, repo_type)
     except NotExistError:
         raise SystemExit(
-            f"Studio {studio_id} does not exist. "
-            "Create it on https://modelscope.cn/studios or pass --create true."
+            f"{label} {repo_id} does not exist. "
+            f"Create it on {repo_url(repo_id, repo_type)} or pass --create true."
         ) from None
 
     upload_paths = collect_upload_paths(local_dir, upload_ignore)
@@ -329,8 +365,9 @@ def sync_studio(args) -> str:
             skip = not upload_changes and not extras
 
         if skip:
-            print(f"No changes detected on {studio_id} — skipping sync and restart.")
-            return studio_id
+            suffix = " and restart" if is_studio else ""
+            print(f"No changes detected on {repo_id} — skipping sync{suffix}.")
+            return repo_id
         print(
             f"Changes detected: {len(upload_changes)} file(s) to upload"
             + (f", {len(deletions)} to delete" if deletions else "")
@@ -351,19 +388,19 @@ def sync_studio(args) -> str:
         )
 
     print(
-        f"Syncing {local_dir} -> https://www.modelscope.cn/studios/{studio_id} "
+        f"Syncing {local_dir} -> {repo_url(repo_id, repo_type)} "
         f"(mode: {'mirror' if sync_remote else 'clear + overlay'})"
     )
     try:
         if not sync_remote:
             # Clear-then-overlay: remove every remote file that is not matched
             # by exclude first, so nothing stale survives, then upload.
-            delete_remote(api, studio_id, deletions, args.commit_message)
+            delete_remote(api, repo_id, repo_type, deletions, args.commit_message)
 
         if upload_paths:
             api.upload_folder(
-                repo_id=studio_id,
-                repo_type=STUDIO_REPO_TYPE,
+                repo_id=repo_id,
+                repo_type=repo_type,
                 folder_path=local_dir,
                 commit_message=args.commit_message,
                 ignore_patterns=ignore_patterns,
@@ -377,18 +414,18 @@ def sync_studio(args) -> str:
 
     except NotExistError:
         raise SystemExit(
-            f"Studio {studio_id} does not exist. "
-            "Create it on https://modelscope.cn/studios or pass --create true."
+            f"{label} {repo_id} does not exist. "
+            f"Create it on {repo_url(repo_id, repo_type)} or pass --create true."
         ) from None
 
     if sync_remote:
-        delete_remote(api, studio_id, deletions, args.commit_message)
+        delete_remote(api, repo_id, repo_type, deletions, args.commit_message)
 
-    if to_bool(args.restart):
-        print(f"Deep restarting studio {studio_id} ...")
-        restart_studio(token=args.token, repo=studio_id, hold=args.hold)
+    if is_studio and to_bool(args.restart):
+        print(f"Deep restarting studio {repo_id} ...")
+        restart_studio(token=args.token, repo=repo_id, hold=args.hold)
 
-    return studio_id
+    return repo_id
 
 
 def main() -> None:
@@ -401,7 +438,13 @@ def main() -> None:
     parser.add_argument(
         "--studio",
         default=os.getenv("INPUT_STUDIO") or os.getenv("GITHUB_REPOSITORY"),
-        help='ModelScope studio id: "owner/name" or just "name" (owner defaults to the token account).',
+        help='ModelScope repo id: "owner/name" or just "name" (owner defaults to the token account).',
+    )
+    parser.add_argument(
+        "--repo-type",
+        default=os.getenv("INPUT_REPO_TYPE") or STUDIO_REPO_TYPE,
+        help="ModelScope repo type: studio, model or dataset (default: studio). "
+        "Only studios are deep-restarted after syncing.",
     )
     parser.add_argument(
         "--local-dir",
@@ -419,22 +462,22 @@ def main() -> None:
     parser.add_argument(
         "--create",
         default="false",
-        help="Create the studio when it does not exist (true/false, default: false).",
+        help="Create the repo when it does not exist (true/false, default: false).",
     )
     parser.add_argument(
         "--visibility",
         default="public",
-        help="Studio visibility used when creating: public/private (default: public).",
+        help="Repo visibility used when creating: public/private (default: public).",
     )
     parser.add_argument(
         "--title",
         default="",
-        help="Display name of the studio used when creating.",
+        help="Display name of the repo used when creating.",
     )
     parser.add_argument(
         "--description",
         default="",
-        help="Description of the studio used when creating.",
+        help="Description of the repo used when creating.",
     )
     parser.add_argument(
         "--commit-message",
@@ -453,13 +496,14 @@ def main() -> None:
     parser.add_argument(
         "--force",
         default="false",
-        help="Skip change detection and always sync + restart "
+        help="Skip change detection and always sync (studios also always restart) "
         "(true/false, default: false).",
     )
     parser.add_argument(
         "--restart",
         default="true",
-        help="Deep restart the studio after syncing (true/false, default: true).",
+        help="Deep restart the studio after syncing when changes were detected "
+        "(studios only, true/false, default: true).",
     )
     parser.add_argument(
         "--hold",
@@ -468,8 +512,8 @@ def main() -> None:
         help="Seconds to wait between restart status polls (default: 5).",
     )
     args = parser.parse_args()
-    studio_id = sync_studio(args)
-    print(f"Done: https://www.modelscope.cn/studios/{studio_id}")
+    repo_id = sync_repo(args)
+    print(f"Done: {repo_url(repo_id, args.repo_type)}")
 
 
 if __name__ == "__main__":
