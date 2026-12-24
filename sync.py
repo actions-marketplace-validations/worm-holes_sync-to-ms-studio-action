@@ -7,8 +7,8 @@ models and datasets are only synced, never restarted.
 
 import os
 import sys
-import hashlib
 import fnmatch
+import hashlib
 import argparse
 from pathlib import Path
 from types import SimpleNamespace
@@ -512,6 +512,7 @@ def main() -> None:
         help="Seconds to wait between restart status polls (default: 5).",
     )
     args = parser.parse_args()
+    args.repo_type = (args.repo_type or STUDIO_REPO_TYPE).strip().lower()
     repo_id = sync_repo(args)
     print(f"Done: {repo_url(repo_id, args.repo_type)}")
 

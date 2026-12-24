@@ -100,7 +100,7 @@ runs:
       run: |
         python "${{ github.action_path }}/sync.py" \
           --studio "${{ inputs.studio }}" \
-          --repo-type "${{ inputs.repo_type }}" \
+          --repo-type "${{ inputs.repo_type || 'studio' }}" \
           --local-dir "${{ inputs.local_dir }}" \
           --exclude "${{ inputs.exclude }}" \
           --create "${{ inputs.create }}" \
