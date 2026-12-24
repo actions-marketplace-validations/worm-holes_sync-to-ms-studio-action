@@ -14,23 +14,38 @@ inputs:
       ModelScope API token (create one at https://modelscope.cn/my/myaccesstoken).
       Store it in a repository/org secret and pass it via secrets.
     required: true
-  studio:
+  repo:
     description: >-
       ModelScope repo id: "owner/name" or just "name"
       (when only a name is given, the owner defaults to the token account).
     required: false
     default: ${{ github.event.repository.name }}
-  repo-type:
+  studio:
+    description: "Deprecated alias of 'repo'. Use 'repo' instead."
+    deprecationMessage: "The 'studio' input is deprecated. Use 'repo' instead."
+    required: false
+    default: ""
+  repo_type:
     description: >-
       ModelScope repo type to sync to: 'studio' (创空间), 'model' or 'dataset'.
       Studios are deep-restarted after syncing when changes were detected;
       models and datasets are only synced, never restarted.
     required: false
-    default: "studio"
-  local-dir:
+    default: ""
+  repo-type:
+    description: "Deprecated alias of 'repo_type'. Use 'repo_type' instead."
+    deprecationMessage: "The 'repo-type' input is deprecated. Use 'repo_type' instead."
+    required: false
+    default: ""
+  local_dir:
     description: "Local directory to sync, relative to the workspace."
     required: false
-    default: "."
+    default: ""
+  local-dir:
+    description: "Deprecated alias of 'local_dir'. Use 'local_dir' instead."
+    deprecationMessage: "The 'local-dir' input is deprecated. Use 'local_dir' instead."
+    required: false
+    default: ""
   exclude:
     description: >-
       Comma or newline separated entries excluded from the sync:
@@ -40,39 +55,49 @@ inputs:
     required: false
     default: "README.md,LICENSE,requirements.txt,.git*"
   create:
-    description: "Create the studio when it does not exist (true/false)."
+    description: "Create the repo when it does not exist (true/false)."
     required: false
     default: "false"
   visibility:
-    description: "Studio visibility used when creating: public or private."
+    description: "Repo visibility used when creating: public or private."
     required: false
     default: "public"
   title:
-    description: "Display name of the studio, used when creating."
+    description: "Display name of the repo, used when creating."
     required: false
     default: ""
   description:
-    description: "Description of the studio, used when creating."
+    description: "Description of the repo, used when creating."
+    required: false
+    default: ""
+  commit_message:
+    description: "Commit message of the sync commit on ModelScope."
     required: false
     default: ""
   commit-message:
-    description: "Commit message of the sync commit on ModelScope."
+    description: "Deprecated alias of 'commit_message'. Use 'commit_message' instead."
+    deprecationMessage: "The 'commit-message' input is deprecated. Use 'commit_message' instead."
     required: false
-    default: "Sync from GitHub Actions"
-  sync-remote:
+    default: ""
+  sync_remote:
     description: >-
-      By default the existing studio is fully replaced: every remote file
+      By default the existing repo is fully replaced: every remote file
       NOT matching 'exclude' is deleted first, then all local files NOT
       matching 'exclude' are uploaded (clear + overlay, no leftovers).
       Set 'true' for mirror sync: upload first, then delete remote files
       that are missing locally, except remote files matching 'exclude'
       (those are kept).
     required: false
-    default: "false"
+    default: ""
+  sync-remote:
+    description: "Deprecated alias of 'sync_remote'. Use 'sync_remote' instead."
+    deprecationMessage: "The 'sync-remote' input is deprecated. Use 'sync_remote' instead."
+    required: false
+    default: ""
   force:
     description: >-
       Skip change detection and always sync + restart. By default the action
-      compares local files against the studio and skips sync/restart entirely
+      compares local files against the repo and skips sync/restart entirely
       when nothing changed.
     required: false
     default: "false"
@@ -97,18 +122,27 @@ runs:
       shell: bash
       env:
         MS_TOKEN: ${{ inputs.token }}
+        MS_REPO: ${{ inputs.repo }}
+        MS_STUDIO: ${{ inputs.studio }}
         MS_REPO_TYPE: ${{ inputs.repo_type }}
+        MS_REPO_TYPE_LEGACY: ${{ inputs['repo-type'] }}
+        MS_LOCAL_DIR: ${{ inputs.local_dir }}
+        MS_LOCAL_DIR_LEGACY: ${{ inputs['local-dir'] }}
+        MS_COMMIT_MESSAGE: ${{ inputs.commit_message }}
+        MS_COMMIT_MESSAGE_LEGACY: ${{ inputs['commit-message'] }}
+        MS_SYNC_REMOTE: ${{ inputs.sync_remote }}
+        MS_SYNC_REMOTE_LEGACY: ${{ inputs['sync-remote'] }}
       run: |
         python "${{ github.action_path }}/sync.py" \
-          --studio "${{ inputs.studio }}" \
-          --repo-type "${MS_REPO_TYPE:-studio}" \
-          --local-dir "${{ inputs.local_dir }}" \
+          --studio "${MS_STUDIO:-${MS_REPO}}" \
+          --repo-type "${MS_REPO_TYPE:-${MS_REPO_TYPE_LEGACY:-studio}}" \
+          --local-dir "${MS_LOCAL_DIR:-${MS_LOCAL_DIR_LEGACY:-.}}" \
           --exclude "${{ inputs.exclude }}" \
           --create "${{ inputs.create }}" \
           --visibility "${{ inputs.visibility }}" \
           --title "${{ inputs.title }}" \
           --description "${{ inputs.description }}" \
-          --commit-message "${{ inputs.commit_message }}" \
-          --sync-remote "${{ inputs.sync_remote }}" \
+          --commit-message "${MS_COMMIT_MESSAGE:-${MS_COMMIT_MESSAGE_LEGACY:-Sync from GitHub Actions}}" \
+          --sync-remote "${MS_SYNC_REMOTE:-${MS_SYNC_REMOTE_LEGACY:-false}}" \
           --force "${{ inputs.force }}" \
           --restart "${{ inputs.restart }}"
