@@ -442,7 +442,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--repo-type",
-        default=os.getenv("INPUT_REPO_TYPE") or STUDIO_REPO_TYPE,
+        default=os.getenv("INPUT_REPO-TYPE") or STUDIO_REPO_TYPE,
         help="ModelScope repo type: studio, model or dataset (default: studio). "
         "Only studios are deep-restarted after syncing.",
     )
