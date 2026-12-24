@@ -70,13 +70,18 @@ inputs:
     description: "Description of the repo, used when creating."
     required: false
     default: ""
-  commit_message:
+  commit_msg:
     description: "Commit message of the sync commit on ModelScope."
     required: false
     default: ""
+  commit_message:
+    description: "Deprecated alias of 'commit_msg'. Use 'commit_msg' instead."
+    deprecationMessage: "The 'commit_message' input is deprecated. Use 'commit_msg' instead."
+    required: false
+    default: ""
   commit-message:
-    description: "Deprecated alias of 'commit_message'. Use 'commit_message' instead."
-    deprecationMessage: "The 'commit-message' input is deprecated. Use 'commit_message' instead."
+    description: "Deprecated alias of 'commit_msg'. Use 'commit_msg' instead."
+    deprecationMessage: "The 'commit-message' input is deprecated. Use 'commit_msg' instead."
     required: false
     default: ""
   sync_remote:
@@ -128,6 +133,7 @@ runs:
         MS_REPO_TYPE_LEGACY: ${{ inputs['repo-type'] }}
         MS_LOCAL_DIR: ${{ inputs.local_dir }}
         MS_LOCAL_DIR_LEGACY: ${{ inputs['local-dir'] }}
+        MS_COMMIT_MSG: ${{ inputs.commit_msg }}
         MS_COMMIT_MESSAGE: ${{ inputs.commit_message }}
         MS_COMMIT_MESSAGE_LEGACY: ${{ inputs['commit-message'] }}
         MS_SYNC_REMOTE: ${{ inputs.sync_remote }}
@@ -142,7 +148,7 @@ runs:
           --visibility "${{ inputs.visibility }}" \
           --title "${{ inputs.title }}" \
           --description "${{ inputs.description }}" \
-          --commit-message "${MS_COMMIT_MESSAGE:-${MS_COMMIT_MESSAGE_LEGACY:-Sync from GitHub Actions}}" \
+          --commit-message "${MS_COMMIT_MSG:-${MS_COMMIT_MESSAGE:-${MS_COMMIT_MESSAGE_LEGACY:-Sync from GitHub Actions}}}" \
           --sync-remote "${MS_SYNC_REMOTE:-${MS_SYNC_REMOTE_LEGACY:-false}}" \
           --force "${{ inputs.force }}" \
           --restart "${{ inputs.restart }}"

@@ -56,7 +56,7 @@ jobs:
 | `visibility`     | no       | `public`                                   | Repo visibility when creating: `public` / `private`.                                                                                                                                                                                                                           |
 | `title`          | no       | `''`                                       | Display name of the repo, used when creating.                                                                                                                                                                                                                                  |
 | `description`    | no       | `''`                                       | Description of the repo, used when creating.                                                                                                                                                                                                                                   |
-| `commit_message` | no       | `Sync from GitHub Actions`                 | Commit message of the sync commit.                                                                                                                                                                                                                                             |
+| `commit_msg`     | no       | `Sync from GitHub Actions`                 | Commit message of the sync commit.                                                                                                                                                                                                                                             |
 | `sync_remote`    | no       | `false`                                    | Clear + overlay by default: remote files not matching `exclude` are deleted first, then local files not matching `exclude` are uploaded. Set `true` for mirror sync (upload first, then delete remote files missing locally); remote files matching `exclude` are always kept. |
 | `force`          | no       | `false`                                    | Skip change detection and always sync (+ restart studios). By default, sync and restart are skipped when nothing changed.                                                                                                                                                      |
 | `restart`        | no       | `true`                                     | Deep restart the studio after syncing when changes were detected (studios only).                                                                                                                                                                                               |
@@ -86,7 +86,7 @@ jobs:
           visibility: 'private'
           title: My Studio
           description: Synced from GitHub by sync-to-ms-action
-          commit_message: 'chore: sync from GitHub Actions'
+          commit_msg: 'chore: sync from GitHub Actions'
           restart: 'true'
 ```
 
@@ -106,7 +106,7 @@ A model or dataset sync looks the same, with `repo_type` set accordingly and no 
 - `exclude` accepts folder/file names (matched at any depth, like `.gitignore`) as well as fnmatch wildcards — e.g. `exclude: 'assets,*.log,docs/private/**'`.
 - Change detection: the action compares local files with the remote repo (size, then sha256 / git blob id when available). Text files are compared with CRLF normalized to LF, so a CRLF checkout vs. an LF repo is not treated as a change. "Nothing changed" means every local file matches the repo and the repo has no non-`exclude` file missing locally; only then are sync (and restart, for studios) skipped. Use `force: 'true'` to always sync + restart.
 - The deep restart applies to studios only (`repo_type: studio`): it calls the studio reset/restart API and polls the status until the space is `Running` (see [`restart.py`](restart.py)). `model` and `dataset` syncs never restart.
-- The old hyphenated inputs (`studio`, `repo-type`, `local-dir`, `commit-message`, `sync-remote`) still work but are deprecated; new names win when both are given.
+- The old inputs (`studio`, `repo-type`, `local-dir`, `commit_message`, `commit-message`, `sync-remote`) still work but are deprecated; new names win when both are given.
 - The action runs on `ubuntu-latest` with Python 3.11 and installs the `modelscope` SDK on the fly.
 
 ## Run locally
